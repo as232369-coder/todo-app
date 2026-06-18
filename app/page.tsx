@@ -1,20 +1,23 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { supabase } from "./supabase";
 
 type Todo = {
   id: number;
   text: string;
   done: boolean;
+  image_url: string | null;
 };
 
 export default function Home() {
   const [todos, setTodos] = useState<Todo[]>([]);
   const [input, setInput] = useState("");
   const [loading, setLoading] = useState(true);
+  const [imageFile, setImageFile] = useState<File | null>(null);
+  const [preview, setPreview] = useState<string | null>(null);
+  const fileInputRef = useRef<HTMLInputElement>(null);
 
-  // 페이지 열릴 때 DB에서 목록 가져오기
   useEffect(() => {
     async function fetchTodos() {
       const { data } = await supabase.from("todos").select("*").order("id");
@@ -24,15 +27,44 @@ export default function Home() {
     fetchTodos();
   }, []);
 
+  function handleImageChange(e: React.ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setImageFile(file);
+    setPreview(URL.createObjectURL(file));
+  }
+
+  async function uploadImage(file: File): Promise<string | null> {
+    const formData = new FormData();
+    formData.append("file", file);
+    const res = await fetch("/api/upload", { method: "POST", body: formData });
+    if (!res.ok) {
+      console.error("업로드 실패:", await res.text());
+      return null;
+    }
+    const { url } = await res.json();
+    return url;
+  }
+
   async function addTodo() {
     if (!input.trim()) return;
+
+    let image_url = null;
+    if (imageFile) {
+      image_url = await uploadImage(imageFile);
+    }
+
     const { data } = await supabase
       .from("todos")
-      .insert({ text: input.trim(), done: false })
+      .insert({ text: input.trim(), done: false, image_url })
       .select()
       .single();
+
     if (data) setTodos([...todos, data]);
     setInput("");
+    setImageFile(null);
+    setPreview(null);
+    if (fileInputRef.current) fileInputRef.current.value = "";
   }
 
   async function toggleTodo(todo: Todo) {
@@ -50,7 +82,8 @@ export default function Home() {
       <div className="w-full max-w-md">
         <h1 className="text-3xl font-bold text-gray-800 mb-8">할 일 목록</h1>
 
-        <div className="flex gap-2 mb-6">
+        {/* 입력창 */}
+        <div className="flex gap-2 mb-3">
           <input
             className="flex-1 border border-gray-300 rounded-lg px-4 py-2 text-gray-800 focus:outline-none focus:ring-2 focus:ring-blue-400"
             placeholder="할 일을 입력하세요"
@@ -66,6 +99,32 @@ export default function Home() {
           </button>
         </div>
 
+        {/* 이미지 첨부 */}
+        <div className="mb-6">
+          <label className="flex items-center gap-2 cursor-pointer text-sm text-gray-500 hover:text-blue-500 transition-colors w-fit">
+            <span>📎 이미지 첨부 (선택)</span>
+            <input
+              ref={fileInputRef}
+              type="file"
+              accept="image/*"
+              className="hidden"
+              onChange={handleImageChange}
+            />
+          </label>
+          {preview && (
+            <div className="mt-2 relative w-fit">
+              <img src={preview} alt="미리보기" className="h-20 rounded-lg border border-gray-200 object-cover" />
+              <button
+                onClick={() => { setImageFile(null); setPreview(null); if (fileInputRef.current) fileInputRef.current.value = ""; }}
+                className="absolute -top-2 -right-2 bg-red-500 text-white rounded-full w-5 h-5 text-xs flex items-center justify-center"
+              >
+                ✕
+              </button>
+            </div>
+          )}
+        </div>
+
+        {/* 할 일 목록 */}
         {loading ? (
           <p className="text-center text-gray-400 py-10">불러오는 중...</p>
         ) : (
@@ -78,25 +137,34 @@ export default function Home() {
             {todos.map((todo) => (
               <li
                 key={todo.id}
-                className="flex items-center gap-3 bg-white border border-gray-200 rounded-lg px-4 py-3 shadow-sm"
+                className="bg-white border border-gray-200 rounded-lg px-4 py-3 shadow-sm"
               >
-                <input
-                  type="checkbox"
-                  checked={todo.done}
-                  onChange={() => toggleTodo(todo)}
-                  className="w-4 h-4 accent-blue-500 cursor-pointer"
-                />
-                <span
-                  className={`flex-1 text-gray-800 ${todo.done ? "line-through text-gray-400" : ""}`}
-                >
-                  {todo.text}
-                </span>
-                <button
-                  onClick={() => deleteTodo(todo.id)}
-                  className="text-gray-400 hover:text-red-500 transition-colors text-sm"
-                >
-                  삭제
-                </button>
+                <div className="flex items-center gap-3">
+                  <input
+                    type="checkbox"
+                    checked={todo.done}
+                    onChange={() => toggleTodo(todo)}
+                    className="w-4 h-4 accent-blue-500 cursor-pointer"
+                  />
+                  <span
+                    className={`flex-1 text-gray-800 ${todo.done ? "line-through text-gray-400" : ""}`}
+                  >
+                    {todo.text}
+                  </span>
+                  <button
+                    onClick={() => deleteTodo(todo.id)}
+                    className="text-gray-400 hover:text-red-500 transition-colors text-sm"
+                  >
+                    삭제
+                  </button>
+                </div>
+                {todo.image_url && (
+                  <img
+                    src={todo.image_url}
+                    alt="첨부 이미지"
+                    className="mt-2 rounded-lg max-h-40 object-cover border border-gray-100"
+                  />
+                )}
               </li>
             ))}
           </ul>
